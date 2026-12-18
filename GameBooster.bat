@@ -475,15 +475,18 @@ function Restore-GBState($State) {
             else { Remove-ItemProperty -LiteralPath $r.Path -Name $r.Name -ErrorAction SilentlyContinue }
         } catch {}
     }
-    if ($State.OldPlan) { powercfg /setactive $State.OldPlan 2>$null | Out-Null }
-    if ($State.TempPlan -and (Test-GBOwnTempPlan $State.TempPlan ((powercfg /list 2>$null) | Out-String))) {
-        powercfg /delete $State.TempPlan 2>$null | Out-Null
+    if ($State.OldPlan) { Invoke-GBPowercfg /setactive $State.OldPlan | Out-Null }
+    if ($State.TempPlan -and (Test-GBOwnTempPlan $State.TempPlan (Invoke-GBPowercfg /list))) {
+        Invoke-GBPowercfg /delete $State.TempPlan | Out-Null
     }
 }
 
 # ------------------------------------------------------------------ boost steps
+# Every powercfg call goes through here (tests replace it with a fake).
+function Invoke-GBPowercfg { (powercfg @args 2>$null) | Out-String }
+
 function Get-GBActivePlan {
-    $o = (powercfg /getactivescheme 2>$null) | Out-String
+    $o = Invoke-GBPowercfg /getactivescheme
     if ($o -match $GB_GuidRx) { return $Matches[0].ToLowerInvariant() }
     $null
 }
@@ -494,17 +497,24 @@ function Set-GBPower($State, $Specs) {
     if (-not $old) { return 'SKIPPED (could not read the current power plan)' }
     if ($old -eq $GB_HighPerf) { return 'OK (already on High Performance)' }
     $State.OldPlan = $old; Save-GBState $State
-    $list = (powercfg /list 2>$null) | Out-String
+    $list = Invoke-GBPowercfg /list
     if ($list -match $GB_HighPerf) {
-        powercfg /setactive $GB_HighPerf 2>$null | Out-Null
+        Invoke-GBPowercfg /setactive $GB_HighPerf | Out-Null
         if ((Get-GBActivePlan) -eq $GB_HighPerf) { return 'OK (High Performance)' }
     }
-    $dup = (powercfg /duplicatescheme $GB_HighPerf 2>$null) | Out-String
+    $dup = Invoke-GBPowercfg /duplicatescheme $GB_HighPerf
     if ($dup -match $GB_GuidRx) {
         $tmp = $Matches[0].ToLowerInvariant()
-        $State.TempPlan = $tmp; Save-GBState $State
-        powercfg /changename $tmp 'Game Booster (temporary)' 2>$null | Out-Null
-        powercfg /setactive $tmp 2>$null | Out-Null
+        $State.TempPlan = $tmp; Save-GBState $State          # recorded first, so a crash here is cleaned up later
+        Invoke-GBPowercfg /changename $tmp 'Game Booster (temporary)' | Out-Null
+        # Restore only deletes a plan with this exact name. If the rename did not work, delete the copy now
+        # (it was just made and never used), so no unnamed copies pile up.
+        if (-not (Test-GBOwnTempPlan $tmp (Invoke-GBPowercfg /list))) {
+            Invoke-GBPowercfg /delete $tmp | Out-Null
+            $State.TempPlan = $null; Save-GBState $State
+            return 'SKIPPED (could not set up a temporary High Performance plan)'
+        }
+        Invoke-GBPowercfg /setactive $tmp | Out-Null
         if ((Get-GBActivePlan) -eq $tmp) { return 'OK (temporary High Performance plan)' }
     }
     'SKIPPED (this PC does not allow High Performance)'

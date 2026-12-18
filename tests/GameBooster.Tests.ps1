@@ -158,6 +158,38 @@ Power Scheme GUID: 66666666-7777-8888-9999-000000000000  (My custom plan)
     Assert-True 'temp plan: user plan is not ours'      (-not (Test-GBOwnTempPlan '66666666-7777-8888-9999-000000000000' $list))
     Assert-True 'temp plan: missing plan is not ours'   (-not (Test-GBOwnTempPlan 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' $list))
 
+    # ---------- temporary plan: if the rename fails, the copy is deleted at once ----------
+    $script:fakeActive = '381b4222-f694-41f0-9685-ff5bb260df2e'; $script:fakeName = 'High Performance'
+    $script:pcCalls = @()
+    $dupGuid = '12345678-aaaa-bbbb-cccc-1234567890ab'
+    function Invoke-GBPowercfg {
+        $script:pcCalls += ($args -join ' ')
+        switch ($args[0]) {
+            '/getactivescheme' { "Power Scheme GUID: $script:fakeActive  (x)" }
+            '/list'            { "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)`nPower Scheme GUID: $dupGuid  ($script:fakeName)" }
+            '/duplicatescheme' { "Power Scheme GUID: $dupGuid  (High performance)" }
+            '/changename'      { if ($script:renameWorks) { $script:fakeName = 'Game Booster (temporary)' } }
+            '/setactive'       { $script:fakeActive = $args[1] }
+            default            { '' }
+        }
+    }
+    $script:renameWorks = $false
+    $st = New-GBState
+    $r = Set-GBPower $st ([pscustomobject]@{ OnBattery = $false })
+    Assert-True 'rename fails: power step skipped'       ($r -like 'SKIPPED*')
+    Assert-True 'rename fails: copy deleted right away'  ($script:pcCalls -contains "/delete $dupGuid")
+    Assert-True 'rename fails: copy never activated'     (-not ($script:pcCalls -contains "/setactive $dupGuid"))
+    Assert-True 'rename fails: nothing left to restore'  ($null -eq $st.TempPlan)
+
+    $script:fakeActive = '381b4222-f694-41f0-9685-ff5bb260df2e'; $script:fakeName = 'High Performance'; $script:pcCalls = @()
+    $script:renameWorks = $true
+    $st = New-GBState
+    $r = Set-GBPower $st ([pscustomobject]@{ OnBattery = $false })
+    Assert-Eq   'rename works: temporary plan used'      'OK (temporary High Performance plan)' $r
+    Assert-Eq   'rename works: remembered for restore'   $dupGuid $st.TempPlan
+    Assert-True 'rename works: copy not deleted'         (-not ($script:pcCalls -contains "/delete $dupGuid"))
+    Remove-Item function:\Invoke-GBPowercfg
+
     Assert-Eq 'args: -tier low forces LOW' 'LOW' (Get-GBForcedTier '-tier low')
     Assert-True 'args: no args = no force' ($null -eq (Get-GBForcedTier ''))
 
