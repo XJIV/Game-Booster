@@ -373,21 +373,49 @@ function Find-GBStartedGame([string[]]$Roots, [int]$TimeoutSec) {
     $null
 }
 
-# ------------------------------------------------------------------ restore file
-function Get-GBStatePath {
-    $d = if ($env:GB_STATEDIR) { $env:GB_STATEDIR } else { Join-Path $env:ProgramData 'GameBooster' }
-    Join-Path $d 'restore.json'
-}
+# ------------------------------------------------------------------ restore state
+# What to put back is kept in HKLM\SOFTWARE\GameBooster, which only administrators can create or change.
+# Not in a file: any user can create or link a folder in ProgramData before the booster runs.
+# Tests set GB_STATEDIR and use a file in a temp folder instead.
+$GB_StateKey   = 'HKLM:\SOFTWARE\GameBooster'
+$GB_StateName  = 'RestoreState'
+$GB_LegacyFile = Join-Path $env:ProgramData 'GameBooster\restore.json'   # where v1.0.0 to v1.0.2 kept it
+function Get-GBStatePath { Join-Path $env:GB_STATEDIR 'restore.json' }
 function New-GBState { [pscustomobject]@{ OldPlan = $null; TempPlan = $null; Registry = @(); StoppedServices = @() } }
 function Save-GBState($State) {
-    $p = Get-GBStatePath; $d = Split-Path -Parent $p
-    if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
-    [IO.File]::WriteAllText($p, ($State | ConvertTo-Json -Depth 5))
+    $json = $State | ConvertTo-Json -Depth 5 -Compress
+    if ($env:GB_STATEDIR) {
+        if (-not (Test-Path -LiteralPath $env:GB_STATEDIR)) { New-Item -ItemType Directory -Path $env:GB_STATEDIR -Force | Out-Null }
+        [IO.File]::WriteAllText((Get-GBStatePath), $json)
+        return
+    }
+    if (-not (Test-Path -LiteralPath $GB_StateKey)) { New-Item -Path $GB_StateKey -Force -ErrorAction Stop | Out-Null }
+    Set-ItemProperty -LiteralPath $GB_StateKey -Name $GB_StateName -Value $json -Type String -ErrorAction Stop
+}
+# Older versions kept a file in ProgramData. Read it once (its content is filtered like any other), then delete
+# only that file. A folder or file that is a link is ignored: never followed, never changed.
+function Read-GBLegacyState {
+    try {
+        if (-not (Test-Path -LiteralPath $GB_LegacyFile)) { return $null }
+        foreach ($p in (Split-Path -Parent $GB_LegacyFile), $GB_LegacyFile) {
+            if ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+        }
+        $text = [IO.File]::ReadAllText($GB_LegacyFile)
+        Remove-Item -LiteralPath $GB_LegacyFile -Force -ErrorAction SilentlyContinue
+        return $text
+    } catch { return $null }
 }
 function Read-GBState {
-    $p = Get-GBStatePath
-    if (-not (Test-Path -LiteralPath $p)) { return $null }
-    try { [IO.File]::ReadAllText($p) | ConvertFrom-Json } catch { $null }
+    $text = $null
+    if ($env:GB_STATEDIR) {
+        $p = Get-GBStatePath
+        if (Test-Path -LiteralPath $p) { $text = [IO.File]::ReadAllText($p) }
+    } else {
+        $text = (Get-ItemProperty -LiteralPath $GB_StateKey -Name $GB_StateName -ErrorAction SilentlyContinue).$GB_StateName
+        if (-not $text) { $text = Read-GBLegacyState }
+    }
+    if (-not $text) { return $null }
+    try { $text | ConvertFrom-Json } catch { $null }
 }
 
 # The restore file is only trusted for what the booster itself changes. Anything else in it is ignored,
@@ -418,16 +446,23 @@ function Select-GBSafeState($State) {
     $safe
 }
 
-# Only Administrators and SYSTEM may write the restore folder (ProgramData subfolders are writable by
-# normal users by default). Uses SIDs, so it works on any Windows language. Skipped for test folders.
-function Protect-GBStateDir {
-    if ($env:GB_STATEDIR) { return }
-    $d = Split-Path -Parent (Get-GBStatePath)
-    if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
-    icacls $d /setowner '*S-1-5-32-544' /T /C /Q 2>$null | Out-Null
-    icacls $d /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' /T /C /Q 2>$null | Out-Null
+function Remove-GBState {
+    if ($env:GB_STATEDIR) {
+        $p = Get-GBStatePath; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+        return
+    }
+    Remove-ItemProperty -LiteralPath $GB_StateKey -Name $GB_StateName -ErrorAction SilentlyContinue
 }
-function Remove-GBState { $p = Get-GBStatePath; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }
+
+# True only for the temporary plan the booster made itself (it is renamed 'Game Booster (temporary)'),
+# so a bad restore state can never delete one of the user's own power plans.
+function Test-GBOwnTempPlan([string]$Guid, [string]$ListText) {
+    if (-not $Guid) { return $false }
+    foreach ($line in ($ListText -split "`r?`n")) {
+        if ($line -match [regex]::Escape($Guid) -and $line -match 'Game Booster \(temporary\)') { return $true }
+    }
+    $false
+}
 
 function Restore-GBState($State) {
     if (-not $State) { return }
@@ -441,7 +476,9 @@ function Restore-GBState($State) {
         } catch {}
     }
     if ($State.OldPlan) { powercfg /setactive $State.OldPlan 2>$null | Out-Null }
-    if ($State.TempPlan) { powercfg /delete $State.TempPlan 2>$null | Out-Null }
+    if ($State.TempPlan -and (Test-GBOwnTempPlan $State.TempPlan ((powercfg /list 2>$null) | Out-String))) {
+        powercfg /delete $State.TempPlan 2>$null | Out-Null
+    }
 }
 
 # ------------------------------------------------------------------ boost steps
@@ -592,7 +629,6 @@ function Main {
     Write-Host ''
 
     if (-not $dry) {
-        Protect-GBStateDir
         $left = Read-GBState
         if ($left) {
             Write-Host '  The last session did not finish. Putting your PC back first...' -ForegroundColor Yellow

@@ -131,6 +131,33 @@ try {
     Assert-Eq   'no update: wuauserv paused'               'wuauserv' (@($st.StoppedServices) -join ',')
     Remove-Item function:\Get-Service, function:\Stop-Service
 
+    # ---------- old ProgramData restore file: read once, never through a link ----------
+    $legacyRoot = Join-Path $tmp 'legacy'
+    New-Item -ItemType Directory -Path (Join-Path $legacyRoot 'real') -Force | Out-Null
+    $GB_LegacyFile = Join-Path $legacyRoot 'real\restore.json'
+    [IO.File]::WriteAllText($GB_LegacyFile, '{"StoppedServices":["SysMain"]}')
+    Assert-True 'legacy: plain file is read'            ((Read-GBLegacyState) -like '*SysMain*')
+    Assert-True 'legacy: file deleted after reading'    (-not (Test-Path -LiteralPath $GB_LegacyFile))
+    $target = Join-Path $legacyRoot 'target'
+    New-Item -ItemType Directory -Path $target -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $target 'restore.json'), '{"StoppedServices":["SysMain"]}')
+    cmd /c mklink /J "$legacyRoot\link" "$target" | Out-Null
+    $GB_LegacyFile = Join-Path $legacyRoot 'link\restore.json'
+    Assert-True 'legacy: folder that is a link is ignored'  ($null -eq (Read-GBLegacyState))
+    Assert-True 'legacy: file behind the link untouched'    (Test-Path -LiteralPath (Join-Path $target 'restore.json'))
+    [IO.Directory]::Delete("$legacyRoot\link")
+    Assert-True 'no folder-permission code left'        (-not (Get-Command Protect-GBStateDir -ErrorAction SilentlyContinue))
+
+    # ---------- temporary power plan: only ours is ever deleted ----------
+    $list = @"
+Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+Power Scheme GUID: 11111111-2222-3333-4444-555555555555  (Game Booster (temporary)) *
+Power Scheme GUID: 66666666-7777-8888-9999-000000000000  (My custom plan)
+"@
+    Assert-True 'temp plan: ours is recognised'         (Test-GBOwnTempPlan '11111111-2222-3333-4444-555555555555' $list)
+    Assert-True 'temp plan: user plan is not ours'      (-not (Test-GBOwnTempPlan '66666666-7777-8888-9999-000000000000' $list))
+    Assert-True 'temp plan: missing plan is not ours'   (-not (Test-GBOwnTempPlan 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' $list))
+
     Assert-Eq 'args: -tier low forces LOW' 'LOW' (Get-GBForcedTier '-tier low')
     Assert-True 'args: no args = no force' ($null -eq (Get-GBForcedTier ''))
 

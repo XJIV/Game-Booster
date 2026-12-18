@@ -41,7 +41,7 @@ On start it reads your CPU, RAM and graphics card, then picks a tier:
 
 ## If something goes wrong
 
-- **You closed the booster window while playing:** run it again. It notices and puts your PC back first. The restore file in `C:\ProgramData\GameBooster` can only be changed by administrators, and the booster only restores the settings it changes itself.
+- **You closed the booster window while playing:** run it again. It notices and puts your PC back first. What to put back is kept in the registry under `HKLM\SOFTWARE\GameBooster`, which only administrators can change, and the booster only restores the settings it changes itself.
 - **Any step that can't be done on your PC** shows `SKIPPED` and the booster keeps going.
 
 ## For testing (optional)
