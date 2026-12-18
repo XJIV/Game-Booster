@@ -99,6 +99,38 @@ try {
     Remove-GBState
     Assert-True 'state: removed' ($null -eq (Read-GBState))
 
+    # ---------- restore file: only known settings are restored ----------
+    $planted = [pscustomobject]@{
+        OldPlan  = '381b4222-f694-41f0-9685-ff5bb260df2e'
+        TempPlan = 'x; calc.exe'
+        Registry = @(
+            [pscustomobject]@{ Path = 'HKCU:\System\GameConfigStore'; Name = 'GameDVR_Enabled'; Existed = $true; Value = 1 },
+            [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'EnableLUA'; Existed = $true; Value = 0 },
+            [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; Existed = $true; Value = 'evil' }
+        )
+        StoppedServices = @('SysMain', 'EvilSvc', 'wuauserv')
+    }
+    $safe = Select-GBSafeState $planted
+    Assert-Eq   'restore: known registry entry kept'        1 @($safe.Registry).Count
+    Assert-Eq   'restore: kept entry is GameDVR'            'GameDVR_Enabled' $safe.Registry[0].Name
+    Assert-Eq   'restore: only known services kept'         'SysMain,wuauserv' (@($safe.StoppedServices) -join ',')
+    Assert-Eq   'restore: GUID power plan kept'             '381b4222-f694-41f0-9685-ff5bb260df2e' $safe.OldPlan
+    Assert-True 'restore: non-GUID power plan dropped'      ($null -eq $safe.TempPlan)
+    Assert-True 'restore: built-in plan never deleted'      ($null -eq (Select-GBSafeState ([pscustomobject]@{ TempPlan = $GB_HighPerf })).TempPlan)
+    Assert-True 'restore: empty state is fine'              ($null -ne (Select-GBSafeState ([pscustomobject]@{})))
+
+    # ---------- Windows Update is not paused while an update installs ----------
+    function Get-Service { [pscustomobject]@{ Status = 'Running' } }
+    function Stop-Service { }
+    $st = New-GBState
+    $msg = Stop-GBServices $st @('wuauserv', 'SysMain') { $true }
+    Assert-True 'update installing: wuauserv kept running' ($msg -like '*kept running*')
+    Assert-Eq   'update installing: only SysMain paused'   'SysMain' (@($st.StoppedServices) -join ',')
+    $st = New-GBState
+    $null = Stop-GBServices $st @('wuauserv') { $false }
+    Assert-Eq   'no update: wuauserv paused'               'wuauserv' (@($st.StoppedServices) -join ',')
+    Remove-Item function:\Get-Service, function:\Stop-Service
+
     Assert-Eq 'args: -tier low forces LOW' 'LOW' (Get-GBForcedTier '-tier low')
     Assert-True 'args: no args = no force' ($null -eq (Get-GBForcedTier ''))
 

@@ -30,7 +30,7 @@ On start it reads your CPU, RAM and graphics card, then picks a tier:
 - **Power plan:** High Performance. If your PC hides that plan, it uses a temporary copy and deletes it afterwards.
 - **Game Mode:** on. **Game DVR / background recording:** off.
 - **Microsoft background apps closed:** OneDrive, Teams, Widgets, Phone Link and Edge Update. MID and LOW also close **Edge** (save anything open in it first), its WebView2 helpers, Xbox Game Bar helpers, Search and Start menu hosts (Windows reopens these by itself). LOW also closes Copilot and Cortana. Apps are closed at once, without asking, because the goal is the most performance for your game.
-- **Background services paused:** telemetry (DiagTrack), Delivery Optimization (DoSvc), Windows Update (wuauserv), SysMain and Windows Search. Only services that were running get paused, and only those get restarted.
+- **Background services paused:** telemetry (DiagTrack), Delivery Optimization (DoSvc), Windows Update (wuauserv), SysMain and Windows Search. Only services that were running get paused, and only those get restarted. Windows Update is left running while an update is installing, so the update can't break.
 - **Priority:** your game is set to High and Spotify to Below Normal. LOW tier also sets browsers to Below Normal.
 
 ## What it never touches
@@ -41,7 +41,7 @@ On start it reads your CPU, RAM and graphics card, then picks a tier:
 
 ## If something goes wrong
 
-- **You closed the booster window while playing:** run it again. It notices and puts your PC back first.
+- **You closed the booster window while playing:** run it again. It notices and puts your PC back first. The restore file in `C:\ProgramData\GameBooster` can only be changed by administrators, and the booster only restores the settings it changes itself.
 - **Any step that can't be done on your PC** shows `SKIPPED` and the booster keeps going.
 
 ## For testing (optional)

@@ -389,10 +389,49 @@ function Read-GBState {
     if (-not (Test-Path -LiteralPath $p)) { return $null }
     try { [IO.File]::ReadAllText($p) | ConvertFrom-Json } catch { $null }
 }
+
+# The restore file is only trusted for what the booster itself changes. Anything else in it is ignored,
+# so a planted file cannot make this admin script write other registry values or start other services.
+$GB_KnownRegistry = @(
+    'HKCU:\Software\Microsoft\GameBar|AutoGameModeEnabled',
+    'HKCU:\System\GameConfigStore|GameDVR_Enabled',
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR|AppCaptureEnabled')
+$GB_KnownServices = @('DiagTrack', 'DoSvc', 'wuauserv', 'SysMain', 'WSearch')
+$GB_BuiltInPlans  = @('381b4222-f694-41f0-9685-ff5bb260df2e', '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c',
+                      'a1841308-3541-4fab-bc81-f71556f20b4a', 'e9a42b02-d5df-448d-aa00-03f14749eb61')
+function Select-GBSafeState($State) {
+    $safe = New-GBState
+    if (-not $State) { return $safe }
+    $guid = "^$GB_GuidRx$"
+    if ([string]$State.OldPlan -match $guid) { $safe.OldPlan = [string]$State.OldPlan }
+    if ([string]$State.TempPlan -match $guid -and $GB_BuiltInPlans -notcontains ([string]$State.TempPlan).ToLower()) {
+        $safe.TempPlan = [string]$State.TempPlan
+    }
+    foreach ($r in @($State.Registry)) {
+        if (-not $r) { continue }
+        $ok = $GB_KnownRegistry -contains "$($r.Path)|$($r.Name)"
+        $v = 0
+        if ($ok -and $r.Existed) { $ok = [int]::TryParse([string]$r.Value, [ref]$v) }
+        if ($ok) { $safe.Registry += [pscustomobject]@{ Path = [string]$r.Path; Name = [string]$r.Name; Existed = [bool]$r.Existed; Value = $v } }
+    }
+    $safe.StoppedServices = @(@($State.StoppedServices) | Where-Object { $GB_KnownServices -contains [string]$_ } | ForEach-Object { [string]$_ })
+    $safe
+}
+
+# Only Administrators and SYSTEM may write the restore folder (ProgramData subfolders are writable by
+# normal users by default). Uses SIDs, so it works on any Windows language. Skipped for test folders.
+function Protect-GBStateDir {
+    if ($env:GB_STATEDIR) { return }
+    $d = Split-Path -Parent (Get-GBStatePath)
+    if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+    icacls $d /setowner '*S-1-5-32-544' /T /C /Q 2>$null | Out-Null
+    icacls $d /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' /T /C /Q 2>$null | Out-Null
+}
 function Remove-GBState { $p = Get-GBStatePath; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }
 
 function Restore-GBState($State) {
     if (-not $State) { return }
+    $State = Select-GBSafeState $State
     foreach ($n in @($State.StoppedServices)) { if ($n) { try { Start-Service -Name $n -ErrorAction Stop -WarningAction SilentlyContinue } catch {} } }
     foreach ($r in @($State.Registry)) {
         if (-not $r) { continue }
@@ -452,15 +491,22 @@ function Close-GBApps([string[]]$Names) {
     if ($closed.Count) { "OK (closed $($closed.Count): $($closed -join ', '))" } else { 'OK (nothing was running)' }
 }
 
-function Stop-GBServices($State, [string[]]$Names) {
-    $paused = @()
+# True while Windows is installing an update. Stopping Windows Update then can break the update.
+function Test-GBUpdateInstalling {
+    if (Get-Process -Name TiWorker -ErrorAction SilentlyContinue) { return $true }
+    try { return [bool](New-Object -ComObject Microsoft.Update.Installer).IsBusy } catch { return $false }
+}
+
+function Stop-GBServices($State, [string[]]$Names, [scriptblock]$UpdateInstalling = { Test-GBUpdateInstalling }) {
+    $paused = @(); $kept = ''
     foreach ($n in $Names) {
         $svc = Get-Service -Name $n -ErrorAction SilentlyContinue
         if (-not $svc -or $svc.Status -ne 'Running') { continue }   # only pause what was running
+        if ($n -eq 'wuauserv' -and (& $UpdateInstalling)) { $kept = '; Windows Update kept running: an update is installing'; continue }
         $State.StoppedServices += $n; Save-GBState $State
         try { Stop-Service -Name $n -Force -ErrorAction Stop -WarningAction SilentlyContinue; $paused += $n } catch {}
     }
-    if ($paused.Count) { "OK (paused: $($paused -join ', '))" } else { 'OK (none were running)' }
+    if ($paused.Count) { "OK (paused: $($paused -join ', ')$kept)" } else { "OK (none were running$kept)" }
 }
 
 function Set-GBPriority($Process, [string]$Class) {
@@ -546,6 +592,7 @@ function Main {
     Write-Host ''
 
     if (-not $dry) {
+        Protect-GBStateDir
         $left = Read-GBState
         if ($left) {
             Write-Host '  The last session did not finish. Putting your PC back first...' -ForegroundColor Yellow
