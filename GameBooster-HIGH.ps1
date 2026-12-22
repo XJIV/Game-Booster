@@ -7,7 +7,7 @@
 #  is new. tests\GameBooster-HIGH.Tests.ps1 checks that the order stays the same.
 #
 #  Nothing is changed until you press BOOST (or RESTORE NOW). Windows asks for admin rights
-#  then, not before. Everything is put back when the game closes, like GameBooster.bat.
+#  then, not before. Settings and services are put back when the game closes, like GameBooster.bat.
 #
 #  Start:                                  GameBooster-HIGH.bat
 #  Force a tier:                           GameBooster-HIGH.bat -Tier low   (or mid, high)
@@ -139,7 +139,7 @@ function Get-HBChangeRows($Plan, $Specs, [object[]]$Results) {
         (& $row 'Browser priority' $(if ($Plan.LowerBrowsers) { 'Below Normal' } else { 'unchanged' }) $null),
         (& $row 'Discord' 'never touched' $null 'Dim'),
         (& $row 'Game settings and files' 'never touched' $null 'Dim'),
-        (& $row 'When the game closes' 'everything put back' $null 'Dim')
+        (& $row 'When the game closes' 'settings + services put back' $null 'Dim')
     )
 }
 
@@ -165,8 +165,8 @@ function Get-HBDebloatRows($Plan) {
     }
     $svcs = foreach ($s in @($Plan.Services)) {
         $name = if ($HB_SvcNames.ContainsKey($s)) { $HB_SvcNames[$s] } else { $s }
-        if ($s -eq 'wuauserv') { New-HBRow $name 'pause (not while installing)' }
-        else { New-HBRow $name 'pause, start again after' }
+        if ($s -eq 'wuauserv') { New-HBRow $name 'pause unless installing' }
+        else { New-HBRow $name 'pause, then restart' }
     }
     [pscustomobject]@{ Apps = @($apps); Services = @($svcs) }
 }
@@ -325,7 +325,7 @@ function Get-HBScanLog($Specs, [object[]]$Games, $Pending, [string]$Tier, [bool]
     else { & $add 'GB> READING THIS PC (READ-ONLY)...' 'Text' }
     & $add ('GB> ' + (Format-HBDots 'READ CPU, RAM, GPU' '[ OK ]' 46))
     & $add ('GB> ' + (Format-HBDots 'PICK TIER' $Tier 46))
-    & $add ('GB> ' + (Format-HBDots 'READ GAME LIBRARIES (STEAM EPIC GOG)' "$(@($Games).Count) GAMES" 46))
+    & $add ('GB> ' + (Format-HBDots 'READ STEAM, EPIC, GOG' "$(@($Games).Count) GAMES" 46))
     if ($Pending) { & $add ('GB> ' + (Format-HBDots 'LAST SESSION' 'NOT FINISHED' 46)) 'Red' }
     else { & $add ('GB> ' + (Format-HBDots 'LAST SESSION' 'CLEAN' 46)) }
     & $add 'GB> NOTHING ON THIS PC WAS CHANGED.' 'Text'
@@ -590,6 +590,7 @@ $HB_Xaml = @'
       <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
     </DataTemplate>
     <Style x:Key="GameItem" TargetType="ListBoxItem">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Key}"/>
       <Setter Property="Foreground" Value="{StaticResource Text}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -636,7 +637,7 @@ $HB_Xaml = @'
             </Grid>
             <TextBlock Text="MODE: HIGH" FontSize="17" VerticalAlignment="Center" Margin="0,0,24,0"/>
             <TextBlock x:Name="HeadTier" Text="TIER: MID" FontSize="17" VerticalAlignment="Center" Margin="0,0,24,0"/>
-            <TextBlock Text="BOOST + DEBLOAT, ALL PUT BACK" FontSize="13" Foreground="#3a9e78" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="BOOST + DEBLOAT, SETTINGS PUT BACK AFTER" FontSize="13" Foreground="#3a9e78" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           </DockPanel>
         </Border>
       </Border>
@@ -725,14 +726,14 @@ $HB_Xaml = @'
               </ListBox>
             </DockPanel>
             <ScrollViewer x:Name="PageChanges" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-              <StackPanel>
+              <StackPanel Margin="0,0,12,0">
                 <ItemsControl x:Name="ChangeList" ItemTemplate="{StaticResource DotRow}"/>
-                <TextBlock Foreground="#3a9e78" TextWrapping="Wrap" Margin="0,10,0,0" Text="ALL OF IT IS TEMPORARY. WHAT WAS CHANGED IS WRITTEN DOWN FIRST (ADMIN-ONLY REGISTRY KEY) AND PUT BACK WHEN THE GAME CLOSES."/>
+                <TextBlock Foreground="#3a9e78" TextWrapping="Wrap" Margin="0,10,0,0" Text="ALL OF IT IS TEMPORARY. WHAT WAS CHANGED IS WRITTEN DOWN FIRST (ADMIN-ONLY REGISTRY KEY) AND PUT BACK WHEN THE GAME CLOSES. CLOSED APPS STAY CLOSED UNTIL YOU OPEN THEM."/>
               </StackPanel>
             </ScrollViewer>
             <ScrollViewer x:Name="PageDebloat" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-              <StackPanel>
-                <TextBlock Foreground="#3a9e78" TextWrapping="Wrap" Margin="0,0,0,10" Text="TEMPORARY DEBLOAT: APPS ARE CLOSED, NOT UNINSTALLED. SERVICES ARE PAUSED ONLY IF THEY WERE RUNNING, AND STARTED AGAIN AFTER. NOTHING IS REMOVED FROM WINDOWS."/>
+              <StackPanel Margin="0,0,12,0">
+                <TextBlock Foreground="#3a9e78" TextWrapping="Wrap" Margin="0,0,0,10" Text="TEMPORARY DEBLOAT: APPS ARE CLOSED, NOT UNINSTALLED: OPEN THEM AGAIN WHEN YOU NEED THEM. SERVICES ARE PAUSED ONLY IF THEY WERE RUNNING, AND STARTED AGAIN AFTER. NOTHING IS REMOVED FROM WINDOWS."/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <StackPanel Grid.Column="0">
@@ -759,7 +760,7 @@ $HB_Xaml = @'
           <DockPanel>
             <TextBlock x:Name="PhaseText" DockPanel.Dock="Top" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" Text="READY"/>
             <Border DockPanel.Dock="Top" Height="1" Background="#17604a" Margin="0,8,0,6"/>
-            <Button x:Name="EndBtn" DockPanel.Dock="Bottom" Content="END BOOST + PUT IT ALL BACK" Margin="0,8,0,0" Visibility="Collapsed"/>
+            <Button x:Name="EndBtn" DockPanel.Dock="Bottom" Content="END BOOST + PUT SETTINGS BACK" Margin="0,8,0,0" Visibility="Collapsed"/>
             <ScrollViewer x:Name="StepScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <ItemsControl x:Name="StepList" ItemTemplate="{StaticResource StepRow}"/>
             </ScrollViewer>
@@ -821,7 +822,7 @@ function Update-HBView {
     $ui.Bank2Priority.Text = 'UNDO: AUTOMATIC'
     $ui.TierBtn.Content = if ($hb.ForcedTier) { "TIER: $($hb.ForcedTier.ToUpperInvariant())" } else { 'TIER: AUTO' }
 
-    $ui.BoostBtn.IsEnabled = -not $hb.Preview -and -not $hb.Busy -and -not $hb.Finished
+    $ui.BoostBtn.IsEnabled = -not $hb.Preview -and -not $hb.Busy
     $ui.BoostBtn.Content = if ($hb.Preview) { 'BOOST (PREVIEW)' } elseif ($hb.Game) { 'BOOST + START GAME' } else { 'BOOST + WAIT FOR GAME' }
     $ui.RestoreBtn.IsEnabled = $pending -and -not $hb.Preview -and -not $hb.Busy
     $ui.TierBtn.IsEnabled = -not $hb.Busy
@@ -946,10 +947,14 @@ function Update-HBNebula([double]$T) {
     $dc2.DrawImage($small, (New-Object Windows.Rect 0, 0, $FW, $FH))
     if ($script:HB.Overlay) { $dc2.DrawImage($script:HB.Overlay, (New-Object Windows.Rect 0, 0, $FW, $FH)) }
     $dc2.Close()
-    $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int][Math]::Ceiling($FW * $dpi.DpiScaleX)), ([int][Math]::Ceiling($FH * $dpi.DpiScaleY)), ($dpi.PixelsPerInchX), ($dpi.PixelsPerInchY), ([Windows.Media.PixelFormats]::Pbgra32)
+    $pw = [int][Math]::Ceiling($FW * $dpi.DpiScaleX); $ph = [int][Math]::Ceiling($FH * $dpi.DpiScaleY)
+    # Drawn over the last picture (it covers everything), so a new one of 4 MB is not needed every 4 s.
+    $bmp = $ui.SkyImage.Source
+    if (-not $bmp -or $bmp.PixelWidth -ne $pw -or $bmp.PixelHeight -ne $ph -or $bmp.DpiX -ne $dpi.PixelsPerInchX) {
+        $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap $pw, $ph, ($dpi.PixelsPerInchX), ($dpi.PixelsPerInchY), ([Windows.Media.PixelFormats]::Pbgra32)
+        $ui.SkyImage.Source = $bmp
+    }
     $bmp.Render($dv2)
-    $bmp.Freeze()
-    $ui.SkyImage.Source = $bmp
 }
 
 $HB_Glyphs = @([string][char]0x2591, [string][char]0x2592, [string][char]0x2593, [string][char]0x2588, [string][char]0x2580,
@@ -1077,6 +1082,7 @@ function Build-HBRadar {
         $strip = New-Object Windows.Controls.Canvas
         [Windows.Controls.Canvas]::SetLeft($strip, $port.X); [Windows.Controls.Canvas]::SetTop($strip, $port.Y)
         $strip.RenderTransform = New-Object Windows.Media.TranslateTransform 0, 0
+        $strip.CacheMode = New-Object Windows.Media.BitmapCache   # moved as a ready picture: far less CPU per frame
         for ($i = 0; $i -lt [Math]::Ceiling($n / 3); $i++) {
             $x = [Math]::Round($hb.Rnd.NextDouble() * ($port.Width - 16)); $y = [Math]::Round($hb.Rnd.NextDouble() * $areaH)
             $ch = $HB_Glyphs[$hb.Rnd.Next($HB_Glyphs.Count)]; $op = $depth[2] + $hb.Rnd.NextDouble() * 0.12
@@ -1111,13 +1117,14 @@ function Build-HBRadar {
     [Windows.Controls.Canvas]::SetLeft($sweep, $cx); [Windows.Controls.Canvas]::SetTop($sweep, $cy)
     $rot = New-Object Windows.Media.RotateTransform 330
     $sweep.RenderTransform = $rot
+    $sweep.CacheMode = New-Object Windows.Media.BitmapCache
     $rIn = $R * 1.12; $rOut = $R * 1.6   # ends just outside the dial: a short sweep keeps the redrawn area small
     $slices = @(); for ($s = 0; $s -lt 10; $s++) { $slices += , @(($s * 3.6), ($s * 3.6 + 3.6)) }
     for ($s = 0; $s -lt 6; $s++) { $slices += , @((36 + $s * 44 / 6), (36 + ($s + 1) * 44 / 6)) }
     foreach ($sl in $slices) {
         $mid = ($sl[0] + $sl[1]) / 2 / 80
-        $aIn = if ($mid -le 0.45) { 0.30 + (0.05 - 0.30) * ($mid / 0.45) } else { 0.05 * [Math]::Max(0, 1 - ($mid - 0.45) / 0.55) }
-        $aOut = if ($mid -le 0.45) { 0.16 + (0.04 - 0.16) * ($mid / 0.45) } else { 0.04 * [Math]::Max(0, 1 - ($mid - 0.45) / 0.55) }
+        $aIn = if ($mid -le 0.45) { 0.30 + (0.05 - 0.30) * ($mid / 0.45) } else { 0.05 * [Math]::Max(0.0, 1 - ($mid - 0.45) / 0.55) }
+        $aOut = if ($mid -le 0.45) { 0.16 + (0.04 - 0.16) * ($mid / 0.45) } else { 0.04 * [Math]::Max(0.0, 1 - ($mid - 0.45) / 0.55) }
         $p1 = Get-HBPoint 0 0 (-$sl[0]) $rIn; $p2 = Get-HBPoint 0 0 (-$sl[1] - 0.3) $rIn
         $poly = New-Object Windows.Shapes.Polygon
         $poly.Points = [Windows.Media.PointCollection]::new([Windows.Point[]]@((New-Object Windows.Point 0, 0), $p1, $p2))
@@ -1144,6 +1151,7 @@ function Build-HBRadar {
         $col = if ($b.Alert) { $HB_C.Red } elseif ($b.Skipped) { $HB_C.Dim } else { $HB_C.Text }
         $p = Get-HBPoint $cx $cy $b.Angle (Get-HBRingRadius $b.Ring $R)
         $grp = New-Object Windows.Controls.Canvas
+        $grp.CacheMode = New-Object Windows.Media.BitmapCache
         [Windows.Controls.Canvas]::SetLeft($grp, $p.X); [Windows.Controls.Canvas]::SetTop($grp, $p.Y)
         $glow = New-Object Windows.Shapes.Ellipse; $glow.Width = 30; $glow.Height = 30
         $rg = New-Object Windows.Media.RadialGradientBrush
@@ -1320,7 +1328,7 @@ function Receive-HBWorker {
         try { [void]$job.PS.EndInvoke($job.Handle) } catch { if (-not $sync.Error) { $sync.Error = "$_" } }
         if ($sync.Error) { $hb.Error = [string]$sync.Error }
         $job.PS.Dispose()
-        $hb.Job = $null; $hb.Busy = $false; $hb.Finished = $true
+        $hb.Job = $null; $hb.Busy = $false
         $hb.PollTimer.Stop()
         $hb.Pending = Get-HBPendingState
         Add-HBLog $(if ($hb.Error) { 'GB> STOPPED WITH AN ERROR. SEE SESSION.' } else { 'GB> DONE. YOUR PC IS PUT BACK.' }) $(if ($hb.Error) { 'Red' } else { 'Text' })
@@ -1334,7 +1342,7 @@ function Receive-HBWorker {
 function Show-HBWorkerStarted([string]$Kind) {
     $hb = $script:HB
     if (-not $hb.Job) { return }
-    $hb.Finished = $false; $hb.Error = $null; $hb.Results = @()
+    $hb.Error = $null; $hb.Results = @()
     Add-HBLog $(if ($Kind -eq 'restore') { 'GB> PUTTING THE LAST SESSION BACK...' } else { 'GB> BOOST STARTED.' })
     $hb.PollTimer.Start()
     Show-HBPage 'CHANGES'; $script:UI.TabChanges.IsChecked = $true
@@ -1348,7 +1356,7 @@ function Show-HBWindow {
     $reduce = -not [Windows.SystemParameters]::ClientAreaAnimation
     $admin = Test-HBAdmin
     $script:HB = @{
-        Preview = [bool]$Preview; Scenario = $Scenario; Admin = $admin; ForcedTier = $Tier; Busy = $false; Finished = $false
+        Preview = [bool]$Preview; Scenario = $Scenario; Admin = $admin; ForcedTier = $Tier; Busy = $false
         Specs = $null; Games = @(); Pending = $null; Results = @(); Phase = 'READY'; Error = $null; Log = @(); Game = $null
         Motion = (New-HBMotion $(if ($Motion) { $Motion } else { 'LIVE' }) $reduce ([bool]$Motion)); MotionPlan = $null
         Story = $null; StoryFps = 0; Overlay = $null; ResumeAt = $null; Anims = @(); PortGlyphs = $null; Rnd = (New-Object Random 7); SimT = 0.0; Running = $false
@@ -1411,7 +1419,7 @@ function Show-HBWindow {
     })
     $ui.EndBtn.Add_Click({
         $hb = $script:HB
-        if ($hb.Job) { $hb.Job.Sync.Cancel = $true; $hb.Phase = 'ENDING THE BOOST, PUTTING YOUR PC BACK'; Update-HBView }
+        if ($hb.Job) { $hb.Job.Sync.Cancel = $true; $hb.Phase = $hb.Job.Sync.Phase = 'ENDING THE BOOST, PUTTING YOUR PC BACK'; Update-HBView }
     })
     $win.Add_Closing({
         param($s, $e)
@@ -1419,7 +1427,7 @@ function Show-HBWindow {
         if ($hb.Job -and -not $hb.Job.Sync.Done) {
             $e.Cancel = $true
             $hb.Job.Sync.Cancel = $true; $hb.CloseWhenDone = $true
-            $hb.Phase = 'PUTTING YOUR PC BACK, THEN THIS WINDOW CLOSES'
+            $hb.Phase = $hb.Job.Sync.Phase = 'PUTTING YOUR PC BACK, THEN THIS WINDOW CLOSES'
             Update-HBView
         }
     })

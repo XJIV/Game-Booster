@@ -11,7 +11,7 @@ Game Booster frees up your PC while you play. It switches to max power, turns on
    - If Windows shows **"Windows protected your PC"**, click **More info**, then **Run anyway**. This appears for any downloaded script that isn't from a big company.
    - Click **Yes** on the admin prompt. The booster needs admin rights to change power and service settings.
 3. Pick your game from the list. It shows your Steam, Epic and GOG games automatically. If your game isn't listed, pick **0 - I will start the game myself** and launch it any way you like.
-4. Play. **Keep the booster window open.** When you quit the game, everything is put back.
+4. Play. **Keep the booster window open.** When you quit the game, your settings and services are put back. Apps it closed stay closed until you open them.
 
 ## It adapts to your PC
 
@@ -78,7 +78,7 @@ SHA256 of this version (Windows line endings, as in the release):
 ```
 BED4CD4EB07158D352B3FC08490A351C38CF2020B270AE7D77E17A7EE0DAFB28  GameBooster.bat
 F27E269C7313B5DA57DD3498D52F8F689AC05881452F9E12C662267F660B1C34  GameBooster-HIGH.bat
-8B05F9AAF806858E226B0B7FACB8BCFEAE1CF0F924310FF00FC1F22224D8BB6B  GameBooster-HIGH.ps1
+75E58830E7F819C1AFA6BBFA7A34724E4D46FC474681BACF52D54B488CF861A0  GameBooster-HIGH.ps1
 ```
 
 ## For testing (optional)
