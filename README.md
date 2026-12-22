@@ -44,6 +44,43 @@ On start it reads your CPU, RAM and graphics card, then picks a tier:
 - **You closed the booster window while playing:** run it again. It notices and puts your PC back first. What to put back is kept in the registry under `HKLM\SOFTWARE\GameBooster`, which only administrators can change, and the booster only restores the settings it changes itself.
 - **Any step that can't be done on your PC** shows `SKIPPED` and the booster keeps going.
 
+## Light vs HIGH
+
+Game Booster comes in two editions. The boost is the same in both.
+
+| | Light | HIGH |
+|---|---|---|
+| Files | `GameBooster.bat` | `GameBooster-HIGH.bat`, `GameBooster-HIGH.ps1` and `GameBooster.bat`, all in one folder |
+| Looks | A console window | A dark "Radar Room" window: green terminal text, framed panels, a slowly moving radar background |
+| What it changes | Everything listed above | Exactly the same. The HIGH window has no copy of the boost: it loads the functions of `GameBooster.bat` and runs them in the same order. A test checks this. |
+| Admin rights | Asked for at the start | Asked for only when you press **BOOST** or **RESTORE NOW** |
+| Before you boost | Shows your tier | Shows your tier and every app, service and setting it will touch (tabs **WHAT IT CHANGES** and **DEBLOAT**) |
+| "Debloat" | Closes the Microsoft background apps and pauses the services listed above | The same, nothing more. Apps are closed, not uninstalled. Services are started again when the game closes. |
+| Undo | When the game closes, or the next run | The same, plus **END BOOST** in the window, and **RESTORE NOW** if an earlier boost did not finish |
+
+To use HIGH: put the three files in one folder, double-click `GameBooster-HIGH.bat`, pick your game, press **BOOST**, click **Yes** on the admin prompt. Keep the window open while you play.
+
+`GameBooster-HIGH.bat -Preview` opens the window with a made-up PC so you can look around. **BOOST** is switched off there.
+
+**MOTION** (top right) switches the animation: **LIVE**, **CALM** (half speed) or **OFF**. It stops when the window is minimized, and during a boost it also stops when the window is behind your game. If Windows animations are turned off, it starts paused. The animation uses a little CPU while it runs. If you want every last bit for your game, pick **OFF** or minimize the window.
+
+### Antivirus (HIGH)
+
+The HIGH files are plain text: open `GameBooster-HIGH.bat` and `GameBooster-HIGH.ps1` in Notepad to read every line. There is no .exe, nothing is downloaded, no window is hidden and no command is encoded. The launcher only runs the local file with `powershell -NoProfile -ExecutionPolicy Bypass -File`.
+
+Some antivirus programs still warn about any script that asks for admin rights and stops services. To check the files yourself:
+
+- Right-click a file and pick **Scan with Microsoft Defender**.
+- Or compare the SHA256 with the list below: `Get-FileHash .\GameBooster-HIGH.ps1` in PowerShell.
+
+SHA256 of this version (Windows line endings, as in the release):
+
+```
+BED4CD4EB07158D352B3FC08490A351C38CF2020B270AE7D77E17A7EE0DAFB28  GameBooster.bat
+F27E269C7313B5DA57DD3498D52F8F689AC05881452F9E12C662267F660B1C34  GameBooster-HIGH.bat
+8B05F9AAF806858E226B0B7FACB8BCFEAE1CF0F924310FF00FC1F22224D8BB6B  GameBooster-HIGH.ps1
+```
+
 ## For testing (optional)
 
 Run the booster from a command prompt with `GameBooster.bat -tier low` (or `-tier mid`, `-tier high`) to force a tier.
@@ -55,7 +92,7 @@ set GB_DRYRUN=1
 GameBooster.bat
 ```
 
-Tests: `powershell -NoProfile -ExecutionPolicy Bypass -File tests\GameBooster.Tests.ps1`
+Tests: `powershell -NoProfile -ExecutionPolicy Bypass -File tests\GameBooster.Tests.ps1` and `tests\GameBooster-HIGH.Tests.ps1` (the HIGH window's logic, and that it runs the same steps as `GameBooster.bat`).
 
 ## License
 
