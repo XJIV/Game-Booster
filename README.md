@@ -48,25 +48,28 @@ On start it reads your CPU, RAM and graphics card, then picks a tier:
 
 Game Booster comes in two editions. The boost is the same in both.
 
+![Game Booster HIGH at full power: a turbine made of letters](docs/screenshots/booster-high-boost.png)
+
 | | Light | HIGH |
 |---|---|---|
-| Files | `GameBooster.bat` | `GameBooster-HIGH.bat`, `GameBooster-HIGH.ps1` and `GameBooster.bat`, all in one folder |
-| Looks | A console window | A dark "Radar Room" window: green terminal text, framed panels, a slowly moving radar background |
+| Files | `GameBooster.bat` | The ZIP: `GameBooster-HIGH.bat`, `GameBooster-HIGH.ps1`, `GameBooster.bat` and the `high` folder |
+| Looks | A console window | A window with a living picture: a turbine made only of letters. It turns slowly when ready, spins up with the boost and turns red if an old boost did not end |
 | What it changes | Everything listed above | Exactly the same. The HIGH window has no copy of the boost: it loads the functions of `GameBooster.bat` and runs them in the same order. A test checks this. |
 | Admin rights | Asked for at the start | Asked for only when you press **BOOST** or **RESTORE NOW** |
-| Before you boost | Shows your tier | Shows your tier and every app, service and setting it will touch (tabs **WHAT IT CHANGES** and **DEBLOAT**) |
-| "Debloat" | Closes the Microsoft background apps and pauses the services listed above | The same, nothing more. Apps are closed, not uninstalled. Services are started again when the game closes. |
+| Before you boost | Shows your tier | Shows your tier and every app, service and setting it will touch (**CHANGES** and **APPS + SERVICES**) |
 | Undo | When the game closes, or the next run | The same, plus **END BOOST** in the window, and **RESTORE NOW** if an earlier boost did not finish |
 
-To use HIGH: put the three files in one folder, double-click `GameBooster-HIGH.bat`, pick your game, press **BOOST**, click **Yes** on the admin prompt. Keep the window open while you play.
+To use HIGH: [download the ZIP](https://github.com/XJIV/Game-Booster/releases/latest), extract all of it, double-click `GameBooster-HIGH.bat`, pick your game, press **BOOST**, click **Yes** on the admin prompt. Keep the window open while you play.
 
 `GameBooster-HIGH.bat -Preview` opens the window with a made-up PC so you can look around. **BOOST** is switched off there.
 
-**MOTION** (top right) switches the animation: **LIVE**, **CALM** (half speed) or **OFF**. It stops when the window is minimized, and during a boost it also stops when the window is behind your game. If Windows animations are turned off, it starts paused. The animation uses a little CPU while it runs. If you want every last bit for your game, pick **OFF** or minimize the window.
+The picture is drawn by your graphics card with two small shader files in the `high` folder. You can read them: `scene.hlsl` and `letters.hlsl`. The `.cso` files are the same two files, compiled with `tools/build_shaders.py`. They can only draw. The fonts (VT323 and IBM Plex Mono) come with their own free licences in `high/fonts`.
+
+**MOTION** (top right) switches the picture: **LIVE**, **CALM** (half speed) or **OFF**. It stops when the window is minimized, and goes to sleep 20 seconds after you switch to another program or a game. If Windows animations are turned off, it starts paused. On the author's laptop it uses about 10-15 % of one processor core and 10-15 % of the built-in graphics while the window is in front, and almost nothing when it sleeps. Without a graphics card (some remote desktops and virtual machines) the window works without the picture. During a boost it also stops when the window is behind your game.
 
 ### Antivirus (HIGH)
 
-The HIGH files are plain text: open `GameBooster-HIGH.bat` and `GameBooster-HIGH.ps1` in Notepad to read every line. There is no .exe, nothing is downloaded, no window is hidden and no command is encoded. The launcher only runs the local file with `powershell -NoProfile -ExecutionPolicy Bypass -File`.
+The HIGH scripts are plain text: open `GameBooster-HIGH.bat`, `GameBooster-HIGH.ps1` and the `.ps1` files in `high` in Notepad to read every line. There is no .exe, nothing is downloaded, no window is hidden and no command is encoded. The launcher only runs the local file with `powershell -NoProfile -ExecutionPolicy Bypass -File`.
 
 Some antivirus programs still warn about any script that asks for admin rights and stops services. To check the files yourself:
 
@@ -77,8 +80,12 @@ SHA256 of this version (Windows line endings, as in the release):
 
 ```
 BED4CD4EB07158D352B3FC08490A351C38CF2020B270AE7D77E17A7EE0DAFB28  GameBooster.bat
-F27E269C7313B5DA57DD3498D52F8F689AC05881452F9E12C662267F660B1C34  GameBooster-HIGH.bat
-75E58830E7F819C1AFA6BBFA7A34724E4D46FC474681BACF52D54B488CF861A0  GameBooster-HIGH.ps1
+84A959C13CDC714DEE5E5A03789C1816AAD6FD32E1C55566ED89F4BB7F312B93  GameBooster-HIGH.bat
+9B7CB38902DD25B1AC2DFFA2D3E6209677BD3E047C8F7E722D8238E570C7457C  GameBooster-HIGH.ps1
+97F44129CF77A60C5E880CFDBD1975C521D9BE62791D2EBBDDA2291E26DDF7A7  high/Picture.ps1
+D2FEB8725997BDBD0E01AABE41135203A527FB6D3ED0A5F889C50EBA5612AA0D  high/Look.ps1
+746CE687D98E5F02A78112199A289CE9C2810C7E9CFFAB59D24391FD713AE43A  high/scene.cso
+79B0BC423ECA669F89CE2193F942D7BA5C011DD903DA3808CC3E25CB278BEE1F  high/letters.cso
 ```
 
 ## For testing (optional)

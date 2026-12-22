@@ -8,6 +8,10 @@ $batPath  = Join-Path $root 'GameBooster.bat'
 $launcher = Join-Path $root 'GameBooster-HIGH.bat'
 . $highPath -NoWindow
 
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+. (Join-Path $root 'high\Picture.ps1')
+. (Join-Path $root 'high\Look.ps1')
+
 $script:pass = 0; $script:fail = 0
 function Assert-Eq($Name, $Expected, $Actual) {
     if ("$Expected" -eq "$Actual") { $script:pass++; Write-Host "PASS  $Name" -ForegroundColor Green }
@@ -18,13 +22,6 @@ function Assert-True($Name, $Cond) { Assert-Eq $Name 'True' ([bool]$Cond) }
 $specsMid = [pscustomobject]@{ CpuName = 'Test CPU'; Cores = 12; RamGB = 16; GpuName = 'Test GPU'; VramGB = 8; IsLaptop = $false; OnBattery = $false }
 $specsBat = [pscustomobject]@{ CpuName = $null; Cores = $null; RamGB = 8; GpuName = $null; VramGB = $null; IsLaptop = $true; OnBattery = $true }
 $mid = Get-GBProfile 'MID'; $high = Get-GBProfile 'HIGH'; $low = Get-GBProfile 'LOW'
-
-# ---------- dotted rows ----------
-$line = Format-HBDots 'READ CPU' '[ OK ]' 40
-Assert-Eq   'dots: always width + 1 characters'   41 $line.Length
-Assert-True 'dots: key ..... value'               ($line -match '^READ CPU \.{3,} \[ OK \]$')
-Assert-Eq   'dots: long value is cut, not wrapped' 41 (Format-HBDots 'K' ('V' * 80) 40).Length
-Assert-True 'dots: at least 3 dots'               ((Format-HBDots ('K' * 60) 'VALUE' 40) -match ' \.{3,} VALUE$')
 
 # ---------- state -> rows ----------
 $sys = @(Get-HBSystemRows $specsMid 'MID' $false)
@@ -84,23 +81,6 @@ $st = @(Get-HBStepRows @(@{ Label = 'Game start'; Result = 'SKIPPED (x)' }, @{ L
 Assert-Eq   'steps: skipped is dim'               'Dim' $st[0].Tone
 Assert-Eq   'steps: failed is red'                'Red' $st[1].Tone
 
-# ---------- radar ----------
-$bl = @(Get-HBBlips $mid $specsMid $null @())
-Assert-Eq   'blips: one per thing touched (MID)'  (1 + 3 + 15 + 5 + 2) $bl.Count
-Assert-Eq   'blips: rings 0..4'                   '0 1 2 3 4' ((@($bl | ForEach-Object { $_.Ring }) | Sort-Object -Unique) -join ' ')
-Assert-Eq   'blips: LOW lowers 4 browsers too'    6 @(Get-HBBlips $low $specsMid $null @() | Where-Object { $_.Ring -eq 4 }).Count
-Assert-True 'blips: angles stay in 30..330'       (-not ($bl | Where-Object { $_.Angle -lt 30 -or $_.Angle -gt 330 }))
-Assert-Eq   'blips: only Edge is red when clean'  'msedge' (@($bl | Where-Object { $_.Alert }) | ForEach-Object { $_.Item })
-$blp = @(Get-HBBlips $mid $specsMid $planted @())
-Assert-True 'blips: pending service is red'       ($blp | Where-Object { $_.Ring -eq 3 -and $_.Item -eq 'SysMain' -and $_.Alert })
-Assert-True 'blips: pending plan is red'          ($blp | Where-Object { $_.Ring -eq 0 -and $_.Alert })
-Assert-True 'blips: pending setting is red'       ($blp | Where-Object { $_.Ring -eq 1 -and $_.Item -eq 'GameDVR_Enabled' -and $_.Alert })
-Assert-True 'blips: done after OK'                (@(Get-HBBlips $mid $specsMid $null $res) | Where-Object { $_.Ring -eq 0 -and $_.Done })
-Assert-True 'blips: battery skips power'          (@(Get-HBBlips $mid $specsBat $null @()) | Where-Object { $_.Ring -eq 0 -and $_.Skipped })
-$dial = Get-HBDial 0 0 600 400
-Assert-Eq   'dial: centre above the caption bar'  186 $dial.Cy
-Assert-Eq   'dial: never smaller than 70'         70 (Get-HBDial 0 0 100 100).R
-
 # ---------- motion ----------
 $m = New-HBMotion 'LIVE' $false
 $p = Get-HBMotionPlan $m $false
@@ -126,48 +106,107 @@ $a = Get-HBElevatedArgs 'C:\Tools\GameBooster-HIGH.ps1' 'boost' 'X:\Games\Sample
 Assert-Eq   'elevate: boost args' '-NoProfile -ExecutionPolicy Bypass -File "C:\Tools\GameBooster-HIGH.ps1" -Session -GameDir "X:\Games\Sample Racer" -Tier mid' $a
 Assert-Eq   'elevate: restore args' '-NoProfile -ExecutionPolicy Bypass -File "C:\Tools\GameBooster-HIGH.ps1" -RestoreOnly' (Get-HBElevatedArgs 'C:\Tools\GameBooster-HIGH.ps1' 'restore' 'X:\G' '')
 Assert-Eq   'elevate: start it myself' '-NoProfile -ExecutionPolicy Bypass -File "C:\Tools\GameBooster-HIGH.ps1" -Session' (Get-HBElevatedArgs 'C:\Tools\GameBooster-HIGH.ps1' 'boost' '' '')
+Assert-True 'elevate: a picked motion goes along' ((Get-HBElevatedArgs 'C:\a.ps1' 'boost' '' '' 'OFF') -like '*-Motion OFF')
 $threw = $false; try { $null = Get-HBElevatedArgs 'C:\a.ps1' 'boost' 'X:\Bad"Name' '' } catch { $threw = $true }
 Assert-True 'elevate: a quote in a path is refused' $threw
 
+
+function Test-Layout($Ui, [double]$W, [double]$H) {
+    # Measured sizes only, no drawing. Returns the names of parts that do not fit.
+    $r = $Ui.Window.Content; $Ui.Window.Content = $null
+    try {
+        $box = New-Object Windows.Controls.ContentControl; $box.Resources = $Ui.Window.Resources; $box.FontFamily = $Ui.Window.Resources['Mono']; $box.FontSize = 14; $box.Content = $r
+        $box.Measure((New-Object Windows.Size $W, $H)); $box.Arrange((New-Object Windows.Rect 0, 0, $W, $H)); $box.UpdateLayout()
+        if ($Ui.Stage.ActualHeight -lt 200) { "Stage $($Ui.Stage.ActualHeight)" }
+        foreach ($k in $Ui.Keys) {
+            $e = $Ui[$k]
+            if ($e -isnot [Windows.Controls.Button] -and $e -isnot [Windows.Controls.RadioButton] -and $e -isnot [Windows.Controls.CheckBox]) { continue }
+            $up = $e; $on = $true; while ($up -and $up -ne $r) { if ($up.Visibility -ne 'Visible') { $on = $false }; $up = [Windows.Media.VisualTreeHelper]::GetParent($up) }
+            if (-not $on) { continue }
+            if ($e.ActualWidth -lt 5 -or [Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($e)) { "$k is cut off"; continue }
+            $a = $e.TranslatePoint((New-Object Windows.Point 0, 0), $r); $b = $e.TranslatePoint((New-Object Windows.Point $e.ActualWidth, $e.ActualHeight), $r)
+            if ($a.X -lt -0.5 -or $a.Y -lt -0.5 -or $b.X -gt $r.ActualWidth + 0.5 -or $b.Y -gt $r.ActualHeight + 0.5 -or $e.DesiredSize.Width -gt $e.ActualWidth + $e.Margin.Left + $e.Margin.Right + 0.5) { $k }
+        }
+        # buttons on one line must not cover each other
+        $line = @($Ui.Keys | Where-Object { ($Ui[$_] -is [Windows.Controls.Button] -or $Ui[$_] -is [Windows.Controls.RadioButton]) -and $Ui[$_].ActualWidth -gt 0 -and $Ui[$_].Visibility -eq 'Visible' } | ForEach-Object {
+            $q = $Ui[$_].TranslatePoint((New-Object Windows.Point 0, 0), $r); [pscustomobject]@{ K = $_; X = $q.X; Y = [Math]::Round($q.Y); R = $q.X + $Ui[$_].ActualWidth } } | Sort-Object Y, X)
+        for ($i = 1; $i -lt $line.Count; $i++) { if ([Math]::Abs($line[$i].Y - $line[$i - 1].Y) -lt 5 -and $line[$i].X -lt $line[$i - 1].R - 0.5) { "$($line[$i - 1].K) covers $($line[$i].K)" } }
+    } finally { $box.Content = $null; $Ui.Window.Content = $r }
+}
+
+# ---------- words for every state (pure) ----------
+$d = Get-HBPreviewData 'clean'
+function New-Model([hashtable]$With) { $m = @{ Specs = $d.Specs; Games = $d.Games; Game = $d.Games[0]; Tier = 'MID'; Plan = $mid; Pending = $null; Results = @(); Phase = 'READY'; Error = $null; Busy = $false; ForcedTier = '' }; foreach ($k in $With.Keys) { $m[$k] = $With[$k] }; $m }
+$v = Get-HBView (New-Model @{})
+Assert-True 'words: ready names the tier and the game' ($v.Big -eq 'READY' -and $v.Small -like '*MID*Sample Racer*' -and -not $v.Bad)
+$v = Get-HBView (New-Model @{ Busy = $true; Phase = 'GAME RUNNING - KEEP THIS WINDOW OPEN' })
+Assert-True 'words: full power only while the game runs' ($v.Big -eq 'FULL POWER' -and $v.Speed -eq 1)
+foreach ($ph in 'STARTING', 'CHECKING THE LAST SESSION', 'READING THIS PC', '') { Assert-Eq "words: '$ph' does not claim a boost" 'ONE MOMENT' (Get-HBView (New-Model @{ Busy = $true; Phase = $ph })).Big }
+foreach ($ph in 'BOOSTING', 'STARTING SAMPLE RACER', 'START YOUR GAME NOW (WAITING UP TO 10 MIN)') {
+    $v = Get-HBView (New-Model @{ Busy = $true; Phase = $ph }); Assert-True "words: '$ph' is not full power" ($v.Big -eq 'SPINNING UP' -and $v.Speed -lt 1)
+}
+foreach ($ph in 'PUTTING YOUR PC BACK', 'ENDING THE BOOST, PUTTING YOUR PC BACK') { Assert-Eq "words: '$ph'" 'PUTTING IT BACK' (Get-HBView (New-Model @{ Busy = $true; Phase = $ph })).Big }
+$v = Get-HBView (New-Model @{ Pending = $planted })
+Assert-True 'words: unfinished boost is red' ($v.Bad -and $v.Big -eq 'LAST BOOST DID NOT END' -and $v.Text -like '*RESTORE NOW*')
+$v = Get-HBView (New-Model @{ Error = 'boom' })
+Assert-True 'words: an error is red and shown' ($v.Bad -and $v.Small -eq 'boom')
+Assert-Eq   'words: after a game' 'ALL PUT BACK' (Get-HBView (New-Model @{ Phase = 'RESTORED - THANKS FOR PLAYING' })).Big
+Assert-True 'words: "did you win" only after a game was played' ((Get-HBView (New-Model @{ Phase = 'RESTORED' })).Small -notlike '*win*')
+Assert-True 'words: battery is mentioned' ((Get-HBView (New-Model @{ Specs = $specsBat })).Text -like '*battery*')
+
+# ---------- looking at the PC on another thread ----------
+function New-Scan([scriptblock]$Code) { $q = [PowerShell]::Create(); [void]$q.AddScript($Code); @{ PS = $q; Handle = $q.BeginInvoke() } }
+function Wait-Scan { for ($i = 0; $i -lt 100 -and $script:HB.Scan; $i++) { [Threading.Thread]::Sleep(30); Receive-HBScan } }
+$script:HB = New-Model @{ Preview = $false; Pending = $null }; $script:HB.AfterScan = { $script:after = $true }; $script:after = $false
+$script:HB.Scan = New-Scan { @{ Specs = [pscustomobject]@{ RamGB = 32; Cores = 16; VramGB = 12; OnBattery = $false }; Games = @([pscustomobject]@{ Name = 'New'; InstallDir = 'X:\New'; Source = 'Steam' }); Pending = $null } }
+Wait-Scan
+Assert-True 'scan: result is used, first game is picked' ($script:HB.Tier -eq 'HIGH' -and $script:HB.Game.Name -eq 'New' -and $script:after)
+$script:HB.AfterScan = { }; $script:HB.Self = $true; $script:HB.Game = $null
+$script:HB.Scan = New-Scan { @{ Specs = [pscustomobject]@{ RamGB = 32 }; Games = @([pscustomobject]@{ Name = 'New'; InstallDir = 'X:\New'; Source = 'Steam' }); Pending = $null } }
+Wait-Scan
+Assert-True 'scan: "I start the game myself" stays picked' ($null -eq $script:HB.Game)
+function Get-HBPendingState { $null }
+$script:HB.AfterScan = { }; $script:HB.Scan = New-Scan { throw 'WMI is broken' }
+Wait-Scan
+Assert-True 'scan: a broken PC read still gives a working window' ($script:HB.Tier -eq 'MID' -and @($script:HB.Games).Count -eq 0 -and $script:HB.ScanError)
+. $highPath -NoWindow
+
+# ---------- boxes ----------
+$m = New-Model @{}
+Assert-Eq   'boxes: games + start it myself' 4 @(Get-HBBoxes $m 'GAMES').Count
+Assert-Eq   'boxes: changes + this PC' 16 @(Get-HBBoxes $m 'CHANGES').Count
+Assert-Eq   'boxes: apps + services' 20 @(Get-HBBoxes $m 'DEBLOAT').Count
+Assert-True 'boxes: every change and app has an explanation' (-not (@(Get-HBBoxes $m 'CHANGES') + @(Get-HBBoxes $m 'DEBLOAT') | Where-Object { -not $_.Text }))
+Assert-True 'boxes: restore shows an unfinished session in red' (@(Get-HBBoxes (New-Model @{ Pending = $planted }) 'RESTORE')[0].Alert)
+Assert-Eq   'boxes: no steps yet' 1 @(Get-HBBoxes $m 'STEPS').Count
+
 # ---------- the window (built, never shown) ----------
 $script:UI = New-HBUi
-$d = Get-HBPreviewData 'clean'
-$script:HB = @{ Preview = $true; Admin = $false; ForcedTier = ''; Busy = $false; Finished = $false; Specs = $d.Specs; Games = $d.Games
-                Pending = $null; Results = @(); Phase = 'READY'; Error = $null; Log = @(); Game = $d.Games[0] }
+$script:HB = New-HBModel
+$script:HB.Preview = $true; $script:HB.Specs = $d.Specs; $script:HB.Games = $d.Games; $script:HB.Game = $d.Games[0]
 Set-HBTier
 Update-HBView
 Assert-True 'window: BOOST is off in preview'     (-not $script:UI.BoostBtn.IsEnabled)
 Assert-True 'window: BOOST says preview'          ($script:UI.BoostBtn.Content -like '*PREVIEW*')
 Assert-True 'window: RESTORE NOW off when clean'  (-not $script:UI.RestoreBtn.IsEnabled)
-Assert-Eq   'window: header shows preview'        'PREVIEW: NOTHING APPLIES' $script:UI.AdminText.Text
-Assert-Eq   'window: change rows'                 11 @($script:UI.ChangeList.ItemsSource).Count
+Assert-Eq   'window: header shows preview'        'PREVIEW: NOTHING APPLIES' $script:UI.ModeText.Text
+Assert-Eq   'window: the picked game is marked'   0 $script:UI.Boxes.SelectedIndex
 Assert-True 'preview: made-up games only'         (-not ($d.Games | Where-Object { $_.InstallDir -notlike 'X:\Games\*' -or $_.Launch -ne 'preview' }))
-# layout by measured sizes (no drawing needed): the default size and the smallest allowed size
-Update-HBGameList
-foreach ($size in @(@(1280, 860), @(1120, 720))) {   # client area of the default and the smallest window
-    $rootEl = $script:UI.Root
-    $null = Set-HBCompact $size[1]
-    $rootEl.Measure((New-Object Windows.Size $size[0], $size[1]))
-    $rootEl.Arrange((New-Object Windows.Rect 0, 0, $size[0], $size[1]))
-    $rootEl.UpdateLayout()
-    $tag = "$($size[0])x$($size[1])"
-    $c = $script:UI.Content
-    Assert-True "layout $($tag): everything fits the height" ($c.DesiredSize.Height -le $size[1] + 0.5)
-    Assert-True "layout $($tag): radar port is big enough" ($script:UI.Port.ActualWidth -ge 440 -and $script:UI.Port.ActualHeight -ge 300)
-    Assert-True "layout $($tag): page panel keeps room for rows" ($script:UI.PagePanel.ActualHeight -ge 150)
-    Assert-True "layout $($tag): session panel as tall as the page" ([Math]::Abs($script:UI.SessionPanel.ActualHeight - $script:UI.PagePanel.ActualHeight) -lt 1)
-    $btnRow = $script:UI.BoostBtn.TranslatePoint((New-Object Windows.Point 0, 0), $script:UI.RescanBtn)
-    Assert-True "layout $($tag): the 4 buttons stay on one line" ([Math]::Abs($btnRow.Y) -lt 6)
-    $hdr = $script:UI.Header
-    Assert-True "layout $($tag): header is one line" ($hdr.ActualHeight -le 70)
-    $dial = Get-HBDial 0 0 $script:UI.Port.ActualWidth $script:UI.Port.ActualHeight
-    Assert-True "layout $($tag): dial labels fit in the port" ($dial.R * 1.3 * 2 -le $script:UI.Port.ActualHeight)
-    Write-Host ("      {0}: port {1:N0}x{2:N0}, page {3:N0}x{4:N0}, dial R {5:N0}" -f $tag, $script:UI.Port.ActualWidth, $script:UI.Port.ActualHeight, $script:UI.PagePanel.ActualWidth, $script:UI.PagePanel.ActualHeight, $dial.R)
-}
-$script:HB.Pending = (Get-HBPreviewData 'leftover').Pending; $script:HB.Preview = $false
+foreach ($size in @(@(1264, 821), @(1024, 641))) { Assert-Eq "layout $($size -join 'x'): everything fits" '' ((Test-Layout $script:UI $size[0] $size[1]) -join ', ') }
+$script:HB.Preview = $false; $script:HB.Pending = $planted; $script:HB.Page = 'RESTORE'
 Update-HBView
 Assert-True 'window: RESTORE NOW on when pending' ($script:UI.RestoreBtn.IsEnabled)
-Assert-Eq   'window: state chip says pending'     'RESTORE PENDING' $script:UI.Bank2State.Text
+Assert-Eq   'window: says the last boost did not end' 'LAST BOOST DID NOT END' $script:UI.SayBig.Text
+# the window follows the worker (a made-up one)
+$script:HB.Pending = $null; $script:HB.Busy = $true
+$script:HB.PollTimer = New-Object Windows.Threading.DispatcherTimer
+$script:HB.Job = @{ Sync = [hashtable]::Synchronized(@{ Steps = [Collections.ArrayList]::Synchronized([Collections.ArrayList]@(@{ Label = 'Power plan'; Result = 'OK (x)' })); Phase = 'GAME RUNNING - KEEP THIS WINDOW OPEN'; Done = $false; Error = $null }) }
+$script:HB.Page = 'STEPS'
+Receive-HBWorker
+Assert-Eq   'window: shows the worker is running' 'FULL POWER' $script:UI.SayBig.Text
+Assert-True 'window: END BOOST is there while boosting' ($script:UI.EndBtn.Visibility -eq 'Visible' -and $script:UI.EndBtn.IsEnabled -and $script:UI.BoostBtn.Visibility -eq 'Collapsed')
+Assert-Eq   'window: steps are shown'             'Power plan' @($script:UI.Boxes.ItemsSource)[0].Key
+foreach ($size in @(@(1264, 821), @(1024, 641))) { Assert-Eq "layout boosting $($size -join 'x'): everything fits" '' ((Test-Layout $script:UI $size[0] $size[1]) -join ', ') }
 
 # ---------- preview never runs anything ----------
 $script:calls = New-Object System.Collections.Generic.List[string]
@@ -282,6 +321,53 @@ $batFns = @($batAst.FindAll({ param($n) $n -is [System.Management.Automation.Lan
 $used = @($highAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -match '^[A-Za-z]+-GB\w+$' } | Sort-Object -Unique)
 Assert-True 'parity: every booster function used exists in GameBooster.bat' (-not ($used | Where-Object { $batFns -notcontains $_ -and $_ -ne 'Write-GBStep' }))
 Assert-True 'parity: restore is GameBooster.bat''s own (Select-GBSafeState used)' ($used -contains 'Select-GBSafeState')
+
+
+# ---------- the picture and the look (files next to the window) ----------
+$highDir = Join-Path $root 'high'
+foreach ($f in 'Picture.ps1', 'Look.ps1', 'scene.hlsl', 'scene.cso', 'letters.hlsl', 'letters.cso', 'fonts\IBMPlexMono-Regular.ttf', 'fonts\IBMPlexMono-Medium.ttf', 'fonts\VT323-Regular.ttf', 'fonts\OFL-IBMPlexMono.txt', 'fonts\OFL-VT323.txt') {
+    Assert-True "high: $f is there" (Test-Path (Join-Path $highDir $f))
+}
+foreach ($f in 'scene.cso', 'letters.cso') {
+    $b = [IO.File]::ReadAllBytes((Join-Path $highDir $f))
+    Assert-True "high: $f is a small pixel shader (ps_3_0), not a program" ($b.Length -lt 20000 -and $b[0] -eq 0 -and $b[1] -eq 3 -and $b[2] -eq 0xFF -and $b[3] -eq 0xFF)
+}
+foreach ($f in 'Picture.ps1', 'Look.ps1') {
+    $text = [IO.File]::ReadAllText((Join-Path $highDir $f))
+    Assert-True "high: $f is plain ASCII" ($text -notmatch '[^\x00-\x7F]')
+    Assert-True "high: $f has no download, encoded, hidden or registry commands" ($text -notmatch '(?i)Invoke-Expression|\biex\b|EncodedCommand|FromBase64String|WindowStyle|DownloadString|Invoke-WebRequest|Net\.WebClient|Start-Process|Set-ItemProperty|Remove-Item|Start-BitsTransfer|DllImport')
+}
+$p = New-Picture -Panel (New-Object Windows.Controls.Grid) -Folder $highDir -Pose { param($P) 0.1, 0.2 }
+Assert-True 'picture: starts, or says why not' ($p.Ok -or $p.Error)
+$p2 = New-Picture -Panel (New-Object Windows.Controls.Grid) -Folder (Join-Path $root 'not-here') -Pose { param($P) 0.1, 0.2 }
+Assert-True 'picture: missing files give a message, not a crash' (-not $p2.Ok -and $p2.Error)
+$n = Get-PictureNoise; $px = New-Object 'byte[]' (258 * 258 * 4); $n.CopyPixels($px, 1032, 0)
+$at = { param($x, $y, $c) $px[$y * 1032 + $x * 4 + $c] }
+Assert-True 'picture: the dots repeat at the edge' ((& $at 0 5 2) -eq (& $at 256 5 2) -and (& $at 257 5 2) -eq (& $at 1 5 2) -and (& $at 9 0 2) -eq (& $at 9 256 2))
+Assert-True 'picture: green is red, 37 right and 17 down' ((& $at 11 21 1) -eq (& $at 48 38 2) -and (& $at 230 250 1) -eq (& $at 11 11 2))
+# the clock: asleep when you are in another program, awake for news
+$lu = @{ Window = (New-Object Windows.Window); Stage = (New-Object Windows.Controls.Grid) }
+$l = Start-LookPicture -Ui $lu -Folder $highDir -Pose { param($P) 0.1, 0.2 }
+if ($l.Pic.Ok) {
+    Set-LookMotion $true 1.0 24
+    Assert-True 'clock: runs, slower behind another window' ($l.Timer.IsEnabled -and $l.Slow -and $l.Timer.Interval.TotalMilliseconds -eq 100)
+    $l.Away = 19.999; [Threading.Thread]::Sleep(5); Step-Look
+    Assert-True 'clock: sleeps after 20 seconds away' ($l.Asleep -and -not $l.Timer.IsEnabled)
+    Set-LookGoal @{ Bad = 0 }
+    Assert-True 'clock: no news, keeps sleeping' ($l.Asleep)
+    Set-LookGoal @{ Bad = 1 }
+    Assert-True 'clock: news wakes it for 3 seconds' (-not $l.Asleep -and $l.Timer.IsEnabled -and $l.Away -eq 17)
+    Set-LookMotion $false
+    Assert-True 'clock: MOTION OFF stops it' (-not $l.Timer.IsEnabled -and -not $l.Run)
+}
+$script:Look = $null
+if ($p.Ok) {
+    $p.W = 900; $p.H = 400; $p.Unit = 180; $p.Goal.Bad = 1; $p.Goal.A = 0.5
+    Step-Picture $p 0.05
+    Assert-True 'picture: moves towards the goal' ($p.Now.Bad -gt 0 -and $p.Now.Bad -lt 1)
+    Step-Picture $p 0.05 -Snap
+    Assert-True 'picture: jumps to the goal when motion is off' ($p.Now.Bad -eq 1 -and $p.Now.A -eq 0.5)
+}
 
 # ---------- antivirus hygiene of the HIGH files ----------
 $cmds = @($highAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })

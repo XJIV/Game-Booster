@@ -2,3 +2,7 @@
 *.bat -text
 # The HIGH script too, so its SHA256 in the README matches every download.
 *.ps1 text eol=crlf
+*.cso binary
+*.ttf binary
+*.png binary
+*.hlsl text eol=lf
